@@ -289,6 +289,15 @@ export interface CreateTypeInput {
   mintPolicy: string;
 }
 
+/** What a new version of a type may change. Everything else is copied from the current one. */
+export interface PublishVersionInput {
+  name: string;
+  description: string;
+  /** The state a new record starts in. No state is carried over, so add the others again. */
+  initialStateName: string;
+  initialStateLabel: string;
+}
+
 /** One field a type declares. */
 export interface DeclareFieldInput {
   identifier: string;
@@ -593,7 +602,9 @@ export class TypesClient {
    *
    * BY FAMILY AND VERSION, because a client holding a record has its slug and
    * version from `get_token` and should not need a third lookup to act on it.
-   * Omitting the version means the live one.
+   * Omitting the version means the live one, resolved HERE: handed a null
+   * version the chain lists every version's states together, so a family with
+   * two versions answers with 'active' twice.
    *
    * AN UNKNOWN FAMILY THROWS, BUT NOT BECAUSE THE CHAIN SAID SO. The action
    * refuses by name; a view action's `ERROR()` does not cross the wire, so the
@@ -607,6 +618,7 @@ export class TypesClient {
    * can mean something true. See the README.
    */
   async states(family: string, typeVersion?: number): Promise<TypeState[]> {
+    const version = typeVersion ?? (await this.current(family)).typeVersion;
     const rows = await this.client.readPublic<{
       state_name: unknown;
       label: unknown;
@@ -615,11 +627,11 @@ export class TypesClient {
       is_initial: unknown;
     }>('type_states', {
       $type_slug: family,
-      $type_version: typeVersion ?? null,
+      $type_version: version,
     });
     if (rows.length === 0) {
       throw new BranchError(
-        `no states for '${family}'${typeVersion === undefined ? '' : ` v${String(typeVersion)}`}` +
+        `no states for '${family}' v${String(version)}` +
           ' -- a live type always declares at least one, so the family or version is' +
           " probably unknown. The chain's own message cannot reach a client: a view" +
           " action's ERROR() does not cross the wire."
@@ -812,6 +824,37 @@ export class TypesClient {
       { $governing_role_id: intType, $moderating_role_id: intType }
     );
     return await this.current(input.slug);
+  }
+
+  /**
+   * Publish a new version of a type, which is how its fields change.
+   *
+   * THE NEW VERSION IS LIVE AT ONCE AND DECLARES NOTHING. From this call until
+   * `declareFields` and `addState` have run against the returned `typeId`,
+   * `schema(family)` describes a directory with no fields of its own and one
+   * state, so run them straight after.
+   *
+   * COPIED: who governs and issues the type, its mint policy, its visibility,
+   * its fees and where they go, its expiry state and its takedown reasons.
+   * NOT COPIED: fields and states.
+   *
+   * Existing records keep the version they were issued under. `search` finds
+   * every version of a family; `versionSchema` describes one of them.
+   *
+   * Takes the family, not a type id: the chain always supersedes the current
+   * version whichever one it is handed. Requires the governing group's admin
+   * office, and costs what creating a type costs.
+   */
+  async publishVersion(family: string, input: PublishVersionInput): Promise<TypeVersion> {
+    const { typeId } = await this.current(family);
+    await this.client.write('create_type_version', {
+      $type_id: typeId,
+      $name: input.name,
+      $description: input.description,
+      $initial_state_name: input.initialStateName,
+      $initial_state_label: input.initialStateLabel,
+    });
+    return await this.current(family);
   }
 
   /** Add a state to a type's vocabulary. */

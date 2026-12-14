@@ -373,6 +373,42 @@ describe('declaring a directory', () => {
     expect(writes[0]?.inputs.$visibility).toBe('public');
   });
 
+  it('publishes a version of whichever type is current, and returns the live one', async () => {
+    const { client, writes } = await signing();
+
+    const version = await client.types.publishVersion('automobile-listing', {
+      name: 'Automobile Listing',
+      description: 'A car for sale.',
+      initialStateName: 'active',
+      initialStateLabel: 'Active',
+    });
+
+    expect(writes).toHaveLength(1);
+    expect(writes[0]?.name).toBe('create_type_version');
+    expect(writes[0]?.inputs).toEqual({
+      $type_id: 2,
+      $name: 'Automobile Listing',
+      $description: 'A car for sale.',
+      $initial_state_name: 'active',
+      $initial_state_label: 'Active',
+    });
+    expect(version.typeId).toBe(2);
+  });
+
+  it('refuses to publish a version of an unknown family, before signing', async () => {
+    const { client, writes } = await signing([]);
+
+    await expect(
+      client.types.publishVersion('no-such-family', {
+        name: 'x',
+        description: 'x',
+        initialStateName: 'active',
+        initialStateLabel: 'Active',
+      })
+    ).rejects.toThrow(/no-such-family/);
+    expect(writes).toHaveLength(0);
+  });
+
   it('declares a state ordinal as INT8, because a signature cannot say INT4', async () => {
     // `token_type_states.ordinal` is INT4 and the parser ACCEPTS `INT4` in a
     // signature while the engine then refuses the call (branch, gotcha 5). The
@@ -811,5 +847,27 @@ describe('types.fieldValues', () => {
 
     const byField = await client.types.fieldValues('automobile-listing', ['make']);
     expect(byField.get('make')?.[0]?.count).toBe(4);
+  });
+});
+
+describe('types.states', () => {
+  const asked = async (version?: number) => {
+    const kwil = fakeKwil();
+    const client = await connect(kwil);
+    // The fake declares no states, which states() refuses; the call is the point.
+    await client.types.states('automobile-listing', version).catch(() => undefined);
+    const call = kwil.call.mock.calls.find(
+      (c) => (c[0] as { name: string }).name === 'type_states'
+    );
+    return (call?.[0] as { inputs: Record<string, unknown> }).inputs.$type_version;
+  };
+
+  it('asks for the live version when none is given', async () => {
+    // Handed a null version, the chain lists every version's states together.
+    expect(await asked()).toBe(1);
+  });
+
+  it('asks for the version it was given', async () => {
+    expect(await asked(7)).toBe(7);
   });
 });

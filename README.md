@@ -289,6 +289,28 @@ and an advertisement whose paid term ran out has no business in it. `get` is a
 record lookup — someone following a link to a listing that ended should be
 told it ended, not that it never existed.
 
+### Changing a directory's fields means a new version
+
+A type's fields cannot be edited once declared, so a directory that needs
+another field gets a new version:
+
+```ts
+const v2 = await client.types.publishVersion('automobile-listing', {
+  name: 'Automobile Listing', description: 'A car for sale.',
+  initialStateName: 'active', initialStateLabel: 'Active' });
+
+await client.types.declareFields(v2.typeId, fields);   // all of them, not just the new one
+await client.types.addState(v2.typeId, sold);          // and every state but the first
+```
+
+**The new version is live as soon as `publishVersion` returns, with no fields
+and one state**, so make the other calls straight after it. Who governs the
+type, its fees and where they go, its expiry state and its takedown reasons are
+copied. Fields and states are not.
+
+Existing records stay on the version they were issued under. `tokens.search`
+finds every version of a family; `types.versionSchema(typeId)` describes one.
+
 ### One signing key means one transaction at a time
 
 kwil account nonces are sequential, so two writes signed by the same key
