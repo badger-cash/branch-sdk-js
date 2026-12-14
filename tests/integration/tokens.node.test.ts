@@ -1107,3 +1107,57 @@ describe('declaring a new directory against a live node', () => {
     expect(fields.get(String(hits[0]!.tokenId))?.get('probe_category')?.text).toBe('furniture');
   }, 180_000);
 });
+
+describe('renewing, against a live node', () => {
+  const DAY = 86_400;
+  const deadlineOf = async (client: BranchClient, tokenId: bigint) =>
+    (await client.tokens.get(tokenId))?.fields.get('expires_at')?.datetime ?? 0;
+
+  it('extends a live record from its own deadline, for the fee', async () => {
+    if (!requireNode()) return;
+    const seller = await issuer('Renewal Seller');
+    const { typeId } = await seller.types.current(TYPE_SLUG);
+    await seller.tokens.mint(mintInput(typeId));
+    const tokenId = (await seller.tokens.mine(TYPE_SLUG))[0]?.tokenId ?? 0n;
+    const deadline = await deadlineOf(seller, tokenId);
+    const tier = (await seller.types.feeTiers(TYPE_SLUG))[0];
+    const before = await seller.credits.balance();
+
+    await seller.tokens.renew(tokenId, tier?.durationDays ?? 0);
+
+    expect(await deadlineOf(seller, tokenId)).toBe(deadline + (tier?.durationDays ?? 0) * DAY);
+    expect((await seller.credits.balance()).units).toBe(before.units - (tier?.fee.units ?? 0n));
+  });
+
+  it('republishes a finished record whole, as a new one', async () => {
+    /*
+      WITHDRAWN STANDS IN FOR EXPIRED, which would take thirty days. Both are
+      terminal, and terminal is the only thing the chain looks at: it is what
+      refuses the renewal and what frees the uniquely-scoped vin for the copy.
+    */
+    if (!requireNode()) return;
+    const seller = await issuer('Republishing Seller');
+    const { typeId } = await seller.types.current(TYPE_SLUG);
+    await seller.tokens.mint(mintInput(typeId));
+    const old = (await seller.tokens.mine(TYPE_SLUG))[0]?.tokenId ?? 0n;
+    await seller.tokens.close(old, 'withdrawn');
+    await expect(seller.tokens.renew(old, 30)).rejects.toThrow(ActionFailedError);
+
+    await seller.tokens.republish(TYPE_SLUG, old, { durationDays: 30, note: 'listing renewed' });
+
+    const mine = await seller.tokens.mine(TYPE_SLUG);
+    expect(mine.map((hit) => hit.state).sort()).toEqual(['active', 'withdrawn']);
+    const copy = mine.find((hit) => hit.state === 'active')?.tokenId ?? 0n;
+    expect(copy).not.toBe(old);
+
+    const fields = await seller.tokens.fields([old, copy]);
+    const content = (id: bigint) => {
+      const all = new Map(fields.get(String(id)));
+      all.delete('expires_at');
+      return Object.fromEntries(all);
+    };
+    expect(Object.keys(content(old)).length).toBeGreaterThan(10);
+    expect(content(copy)).toEqual(content(old));
+    expect(content(copy).contact?.hmacHex).toBe('a'.repeat(64));
+  });
+});

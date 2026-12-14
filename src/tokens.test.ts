@@ -507,6 +507,15 @@ describe('tokens transitions', () => {
     expect(writes[0]?.inputs).toEqual({ $token_id: 12 });
   });
 
+  it('renews with the term that was chosen', async () => {
+    const { client, writes } = await signing();
+
+    await client.tokens.renew(12n, 180);
+
+    expect(writes[0]?.name).toBe('renew_token');
+    expect(writes[0]?.inputs).toEqual({ $token_id: 12, $duration_days: 180 });
+  });
+
   it('accepts a bigint or a number id alike', async () => {
     const { client, writes } = await signing();
 
@@ -518,6 +527,111 @@ describe('tokens transitions', () => {
     const { client, writes } = await signing();
 
     await expect(client.tokens.close(9007199254740993n, 'sold')).rejects.toThrow(BranchError);
+    expect(writes).toHaveLength(0);
+  });
+});
+
+describe('tokens.republish', () => {
+  const row = (identifier: string, datatype: string, value: Record<string, unknown>) => ({
+    token_id: '12',
+    identifier,
+    datatype,
+    value_text: null,
+    value_number: null,
+    value_boolean: null,
+    value_datetime: null,
+    value_json: null,
+    value_hmac: null,
+    custodian_url: null,
+    ...value,
+  });
+
+  const withRecord = async (found: boolean) => {
+    const writes: Array<{ name: string; inputs: Record<string, unknown> }> = [];
+    const answers: Record<string, unknown[]> = {
+      current_type_version: [
+        { type_id: '9', type_version: '2', type_slug: 'bike-v2', name: 'Bike' },
+      ],
+      get_token: found
+        ? [
+            {
+              ...row('make', 'text', { value_text: 'trek' }),
+              name: 'Trek Marlin',
+              state: 'expired',
+              is_terminal: true,
+              type_id: '4',
+              type_slug: 'bike',
+              type_version: '1',
+              created_at: '1700000000',
+            },
+          ]
+        : [],
+      token_fields: [
+        row('make', 'text', { value_text: 'trek' }),
+        row('price', 'number', { value_number: '250.5000000000' }),
+        row('accepts_offers', 'boolean', { value_boolean: false }),
+        row('photos', 'json', { value_json: '["https://x.test/a.jpg"]' }),
+        row('built_at', 'datetime', { value_datetime: '1600000000' }),
+        row('expires_at', 'datetime', { value_datetime: '1702592000' }),
+        row('contact', 'json', { value_hmac: 'ab12' }),
+      ],
+    };
+    const kwil = {
+      execute(body: { name: string; inputs: Record<string, unknown>[] }) {
+        writes.push({ name: body.name, inputs: body.inputs[0] ?? {} });
+        return Promise.resolve({ data: { tx_hash: '0xabc' } });
+      },
+      call: (body: { name: string }) =>
+        Promise.resolve({ data: { result: answers[body.name] ?? [] } }),
+      selectQuery: () => Promise.resolve({ data: [] }),
+    };
+    const client = await BranchClient.connect({
+      provider: 'http://example.invalid',
+      chainId: 'test-chain',
+      address: '0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266',
+      signer: { signMessage: () => Promise.resolve('0x00') },
+      kwil: kwil as never,
+    });
+    return { client, writes };
+  };
+
+  it('mints every stored field into the current version, without the old deadline', async () => {
+    const { client, writes } = await withRecord(true);
+
+    await client.tokens.republish('bike', 12n, { durationDays: 30, note: 'listing renewed' });
+
+    expect(writes).toHaveLength(1);
+    expect(writes[0]?.name).toBe('mint_token');
+    expect(writes[0]?.inputs).toMatchObject({
+      $type_id: 9,
+      $state_name: '',
+      $name: 'Trek Marlin',
+      $duration_days: 30,
+      $note: 'listing renewed',
+      $text_keys: ['make'],
+      $text_values: ['trek'],
+      $number_keys: ['price'],
+      $number_values: ['250.5000000000'],
+      // An explicit `false` is an answer and has to survive the copy.
+      $boolean_keys: ['accepts_offers'],
+      $boolean_values: [false],
+      // `expires_at` is computed by the chain, which refuses one supplied.
+      $datetime_keys: ['built_at'],
+      $datetime_values: [1600000000],
+      $json_keys: ['photos'],
+      $json_values: ['["https://x.test/a.jpg"]'],
+      // Not among the json fields, though that is the datatype it declares.
+      $brokered_keys: ['contact'],
+      $brokered_hmacs: ['ab12'],
+    });
+  });
+
+  it('writes nothing when there is no such record', async () => {
+    const { client, writes } = await withRecord(false);
+
+    await expect(client.tokens.republish('bike', 12n, { durationDays: 30 })).rejects.toThrow(
+      'no such record: 12'
+    );
     expect(writes).toHaveLength(0);
   });
 });
