@@ -165,6 +165,48 @@ describe('types.versionSchema', () => {
   });
 });
 
+describe('types.freeQuota', () => {
+  const withQuota = (row: Record<string, unknown>) => ({
+    selectQuery: vi.fn().mockResolvedValue({ data: [] }),
+    call: vi.fn().mockResolvedValue({ data: { result: [row] } }),
+    execute: vi.fn(),
+  });
+  const row = (days: string, day: string, month: string) => ({
+    duration_days: days,
+    per_day: '5',
+    per_month: '20',
+    left_today: day,
+    left_this_month: month,
+  });
+
+  it('asks for one address in one family, and answers in numbers', async () => {
+    const kwil = withQuota(row('30', '2', '17'));
+    const client = await connect(kwil);
+
+    await expect(client.types.freeQuota('automobile-listing', '0xAb')).resolves.toEqual({
+      durationDays: 30,
+      perDay: 5,
+      perMonth: 20,
+      leftToday: 2,
+      leftThisMonth: 17,
+    });
+    expect(kwil.call.mock.calls[0]?.[0]).toMatchObject({
+      name: 'free_quota_of',
+      inputs: { $address: '0xAb', $type_slug: 'automobile-listing' },
+    });
+  });
+
+  it('tells no allowance from one that is used up', async () => {
+    const none = await connect(withQuota(row('0', '0', '0')));
+    await expect(none.types.freeQuota('automobile-listing', '0xAb')).resolves.toBeNull();
+
+    const spent = await connect(withQuota(row('30', '0', '15')));
+    await expect(spent.types.freeQuota('automobile-listing', '0xAb')).resolves.toMatchObject({
+      leftToday: 0,
+    });
+  });
+});
+
 describe('types.feeTiers', () => {
   const withTiers = (rows: Array<{ identifier: unknown; fee: unknown }>) => ({
     selectQuery: vi.fn().mockResolvedValue({ data: [] }),

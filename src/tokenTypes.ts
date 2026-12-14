@@ -99,6 +99,21 @@ export interface FeeTier {
 }
 
 /**
+ * What somebody may still publish free. The counts are shared by every family
+ * the same organization governs, so publishing in one lowers the others.
+ */
+export interface FreeQuota {
+  /** The one term that is free. Any other is charged as `feeTiers` says. */
+  readonly durationDays: number;
+  readonly perDay: number;
+  readonly perMonth: number;
+  /** In the last 24 hours, and never more than the month still allows. */
+  readonly leftToday: number;
+  /** In the last 30 days. */
+  readonly leftThisMonth: number;
+}
+
+/**
  * One option a generated filter can offer for a field.
  *
  * badger-cash/branch-sdk-js#70.
@@ -525,6 +540,33 @@ export class TypesClient {
     }
     tiers.sort((a, b) => a.durationDays - b.durationDays);
     return tiers;
+  }
+
+  /**
+   * How many more records an address may publish free, or null for none.
+   *
+   * UNSIGNED, like `feeTiers`, and advisory: the chain decides again at the mint,
+   * so a count that went stale while a form was open costs the fee, not an error.
+   *
+   * NULL covers a family with no allowance and an address outside the group it is
+   * for. An allowance that is used up is not null; it has `leftToday` 0.
+   */
+  async freeQuota(family: string, address: string): Promise<FreeQuota | null> {
+    const rows = await this.client.readPublic<Record<string, unknown>>('free_quota_of', {
+      $address: address,
+      $type_slug: family,
+    });
+    const row = rows[0];
+    if (!row) throw new BranchError('free_quota_of returned no row');
+    const count = (column: string) => Number(toUnits(row[column], column));
+    if (count('duration_days') === 0) return null;
+    return {
+      durationDays: count('duration_days'),
+      perDay: count('per_day'),
+      perMonth: count('per_month'),
+      leftToday: count('left_today'),
+      leftThisMonth: count('left_this_month'),
+    };
   }
 
   /**

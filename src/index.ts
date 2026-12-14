@@ -45,6 +45,7 @@ export type {
   DeclaredField,
   FacetOption,
   FeeTier,
+  FreeQuota,
   FieldDatatype,
   TypeState,
   FieldUniqueScope,
