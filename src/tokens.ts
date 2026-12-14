@@ -715,4 +715,80 @@ export class TokensClient {
   async expire(tokenId: bigint | number): Promise<string> {
     return await this.client.write('expire_token', { $token_id: idOf(tokenId) });
   }
+
+  /**
+   * Buy another term for the caller's own record while it is still live.
+   *
+   * The chain charges the type's current fee for the term and adds the days to
+   * the present deadline, so renewing early loses nothing. A record already in
+   * a terminal state is refused; `republish` is for that one.
+   */
+  async renew(tokenId: bigint | number, durationDays: number): Promise<string> {
+    return await this.client.write('renew_token', {
+      $token_id: idOf(tokenId),
+      $duration_days: durationDays,
+    });
+  }
+
+  /**
+   * Publish a new record from a finished one's name and fields, for a new term.
+   *
+   * A terminal state is never left, so this is how an expired record comes back:
+   * a new id, a new deadline, the same content. The old record is untouched.
+   *
+   * THE FAMILY IS PASSED IN, because the copy is minted into its current
+   * version and a record names only its own version's slug. If that version has
+   * stopped declaring a field, the chain refuses the copy and names the field,
+   * rather than this dropping it without a word.
+   *
+   * `expires_at` is the one field left out: the chain computes it from the term.
+   * Everything else goes as stored, including a brokered field's commitment, so
+   * the custodian's record behind it serves the copy too. That holds only for
+   * the same person, so this is for the caller's own records.
+   */
+  async republish(
+    typeFamily: string,
+    tokenId: bigint | number,
+    options: { durationDays: number; note?: string }
+  ): Promise<string> {
+    const id = typeof tokenId === 'bigint' ? tokenId : BigInt(tokenId);
+    const [{ typeId }, record, byToken] = await Promise.all([
+      this.client.types.current(typeFamily),
+      this.get(id),
+      // Read separately because only `token_fields` returns a commitment.
+      this.fields([id]),
+    ]);
+    if (record === null) throw new BranchError(`no such record: ${String(id)}`);
+
+    const text: Record<string, string> = {};
+    const numbers: Record<string, string> = {};
+    const booleans: Record<string, boolean> = {};
+    const datetimes: Record<string, number> = {};
+    const json: Record<string, unknown> = {};
+    const brokered: Record<string, string> = {};
+    for (const field of byToken.get(String(id))?.values() ?? []) {
+      if (field.identifier === 'expires_at') continue;
+      if (field.hmacHex !== null) brokered[field.identifier] = field.hmacHex;
+      else if (field.text !== null) text[field.identifier] = field.text;
+      else if (field.number !== null) numbers[field.identifier] = field.number;
+      else if (field.boolean !== null) booleans[field.identifier] = field.boolean;
+      else if (field.datetime !== null) datetimes[field.identifier] = field.datetime;
+      else if (field.json !== null) json[field.identifier] = JSON.parse(field.json) as unknown;
+    }
+
+    return await this.mint({
+      typeId,
+      // Empty asks for the type's initial state, so no name is assumed here.
+      stateName: '',
+      name: record.name,
+      durationDays: options.durationDays,
+      ...(options.note === undefined ? {} : { note: options.note }),
+      text,
+      numbers,
+      booleans,
+      datetimes,
+      json,
+      brokered,
+    });
+  }
 }
