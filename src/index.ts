@@ -40,7 +40,12 @@ export { CurrenciesClient } from './currencies.js';
 export { HoldingsClient } from './holdings.js';
 export type { Holding } from './holdings.js';
 export { TypesClient } from './tokenTypes.js';
-export type { AddStateInput, CreateTypeInput, DeclareFieldInput } from './tokenTypes.js';
+export type {
+  AddStateInput,
+  CreateTypeInput,
+  DeclareFieldInput,
+  PublishVersionInput,
+} from './tokenTypes.js';
 export type {
   DeclaredField,
   FacetOption,
