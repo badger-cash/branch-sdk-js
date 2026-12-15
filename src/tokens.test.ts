@@ -179,6 +179,52 @@ describe('tokens.search', () => {
     expect(hits[0]?.tokenId).toBe(12n);
     expect(hits[0]?.createdAt.getTime()).toBe(1790680556 * 1000);
   });
+
+  it('names the seller and carries the issuer ids (branch#150)', async () => {
+    const kwil = fakeKwil();
+    kwil.call.mockResolvedValue({
+      data: {
+        result: [
+          {
+            token_id: 12,
+            name: '2018 Toyota Corolla',
+            state: 'active',
+            created_at: 1790680556,
+            type_id: 2,
+            type_version: 1,
+            issuer_person_id: '2',
+            issuer_group_id: null,
+            seller: 'Marianas Motors',
+          },
+        ],
+      },
+    });
+    const client = await connect(kwil);
+
+    const [hit] = await client.tokens.search('automobile-listing');
+    expect(hit?.seller).toBe('Marianas Motors');
+    expect(hit?.issuerPersonId).toBe(2);
+    expect(hit?.issuerGroupId).toBeNull();
+  });
+
+  it('reads a node without those columns as no seller, not as an error', async () => {
+    // A site can be deployed ahead of the migration. Its cards then keep their
+    // own fallback instead of the grid failing.
+    const kwil = fakeKwil();
+    kwil.call.mockResolvedValue({
+      data: {
+        result: [
+          { token_id: 12, name: 'x', state: 'active', created_at: 1, type_id: 2, type_version: 1 },
+        ],
+      },
+    });
+    const client = await connect(kwil);
+
+    const [hit] = await client.tokens.search('automobile-listing');
+    expect(hit?.seller).toBeNull();
+    expect(hit?.issuerPersonId).toBeNull();
+    expect(hit?.issuerGroupId).toBeNull();
+  });
 });
 
 describe('tokens.fields', () => {
