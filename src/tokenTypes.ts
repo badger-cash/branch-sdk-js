@@ -1018,6 +1018,29 @@ export class TypesClient {
   }
 
   /**
+   * Whether an address may change what this family charges.
+   *
+   * badger-cash/branch#156. `set_type_fee` admits the admin office of the
+   * type's GOVERNING group, and no public action returned that group. An office
+   * name is no substitute: founding any group makes its founder `admin` of it,
+   * so `identity.holdsOffice('admin')` is true of people who cannot set this
+   * fee. The chain answers for the live version instead.
+   *
+   * FALSE FOR NO ROW, unlike `mayModerate`. The one way the view returns no row
+   * for non-empty arguments is a governing group with no admin office, and
+   * `set_type_fee` refuses everybody then, so false is the true answer.
+   *
+   * The address goes as given: the action folds it with `lower()`.
+   */
+  async maySetFee(family: string, address: string): Promise<boolean> {
+    const rows = await this.client.readPublic<{ result: unknown }>('may_set_fee', {
+      $type_slug: family,
+      $address: address,
+    });
+    return rows[0]?.result === true;
+  }
+
+  /**
    * Declare a duration the network sells, so a type may price it.
    *
    * NETWORK-WIDE RATHER THAN PER TYPE: a term is a duration anybody may charge

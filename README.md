@@ -331,6 +331,21 @@ cannot share an id. This is the same rule `tokens.get` follows.
 keeps its own fallback until the node is upgraded. `tokens.mine()` doesn't carry
 them: a caller's own records need no seller name.
 
+### Asking who may set a fee
+
+```ts
+if (await client.types.maySetFee('automobile-listing', address)) {
+  const { typeId } = await client.types.current('automobile-listing');
+  await client.types.setFee(typeId, 30, 2);   // the live version, 30 days, 2 credits
+}
+```
+
+**Do not use `identity.holdsOffice('admin')` for this.** Founding any group
+makes its founder `admin` of that group, so it is true of people the chain will
+refuse. `set_type_fee` admits only the admin office of the type's governing
+group, and `maySetFee` asks exactly that, of the live version. It is `false`,
+not an error, for an unregistered address and for an unknown directory.
+
 ### One signing key means one transaction at a time
 
 kwil account nonces are sequential, so two writes signed by the same key
