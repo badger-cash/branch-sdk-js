@@ -629,6 +629,36 @@ describe('types.moderationReasons', () => {
   });
 });
 
+describe('types.feeHolder', () => {
+  const withHolder = (rows: Array<Record<string, unknown>>) => ({
+    selectQuery: vi.fn().mockResolvedValue({ data: [] }),
+    call: vi
+      .fn()
+      .mockImplementation((body: { name: string }) =>
+        body.name === 'type_fee_holder'
+          ? Promise.resolve({ data: { result: rows } })
+          : Promise.resolve({ data: { result: [] } })
+      ),
+    execute: vi.fn(),
+  });
+
+  it('reads the nominated holder as a number, asking by type id (branch#145)', async () => {
+    const kwil = withHolder([{ holder_id: '3' }]);
+    const client = await connect(kwil);
+    await expect(client.types.feeHolder(2)).resolves.toBe(3);
+    const call = kwil.call.mock.calls.find(
+      (c) => (c[0] as { name: string }).name === 'type_fee_holder'
+    );
+    expect((call?.[0] as { inputs: Record<string, unknown> }).inputs.$type_id).toBe(2);
+  });
+
+  it('is null when none is nominated, which is a real answer', async () => {
+    const kwil = withHolder([{ holder_id: null }]);
+    const client = await connect(kwil);
+    await expect(client.types.feeHolder(2)).resolves.toBeNull();
+  });
+});
+
 describe('types.expiryState', () => {
   const withExpiry = (rows: Array<Record<string, unknown>>) => ({
     selectQuery: vi.fn().mockResolvedValue({ data: [] }),
