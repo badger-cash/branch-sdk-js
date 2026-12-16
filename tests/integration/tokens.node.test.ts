@@ -260,6 +260,19 @@ describe('the reads batch, against a live node', () => {
     expect(upper).toBe(lower);
   });
 
+  it('answers who may set a fee, both ways (branch#156)', async () => {
+    if (!requireNode()) return;
+    const client = await BranchClient.connectReadOnly({ provider: PROVIDER, chainId });
+    // The bootstrap operator holds the governing group's admin office.
+    const operator = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
+    await expect(client.types.maySetFee(TYPE_SLUG, operator)).resolves.toBe(true);
+    await expect(client.types.maySetFee(TYPE_SLUG, operator.toLowerCase())).resolves.toBe(true);
+    await expect(client.types.maySetFee(TYPE_SLUG, SELLER)).resolves.toBe(false);
+    await expect(
+      client.types.maySetFee(TYPE_SLUG, '0x0000000000000000000000000000000000000001')
+    ).resolves.toBe(false);
+  });
+
   it('lists what an address holds, paged contiguously', async () => {
     /*
       THE CURSOR IS THE SUBJECT. A row count cannot see a cursor that repeats or

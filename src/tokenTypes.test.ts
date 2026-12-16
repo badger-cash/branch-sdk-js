@@ -659,6 +659,47 @@ describe('types.feeHolder', () => {
   });
 });
 
+describe('types.maySetFee', () => {
+  const withAnswer = (rows: Array<Record<string, unknown>>) => ({
+    selectQuery: vi.fn().mockResolvedValue({ data: [] }),
+    call: vi
+      .fn()
+      .mockImplementation((body: { name: string }) =>
+        body.name === 'may_set_fee'
+          ? Promise.resolve({ data: { result: rows } })
+          : Promise.resolve({ data: { result: [] } })
+      ),
+    execute: vi.fn(),
+  });
+
+  it('asks may_set_fee by family, with the address unfolded (branch#156)', async () => {
+    const kwil = withAnswer([{ result: true }]);
+    const client = await connect(kwil);
+    await expect(client.types.maySetFee('automobile-listing', '0xAbC')).resolves.toBe(true);
+    const call = kwil.call.mock.calls.find(
+      (c) => (c[0] as { name: string }).name === 'may_set_fee'
+    );
+    const inputs = (call?.[0] as { inputs: Record<string, unknown> }).inputs;
+    expect(inputs.$type_slug).toBe('automobile-listing');
+    expect(inputs.$address).toBe('0xAbC');
+  });
+
+  it('is false when the chain says false', async () => {
+    const client = await connect(withAnswer([{ result: false }]));
+    await expect(client.types.maySetFee('automobile-listing', '0xAbC')).resolves.toBe(false);
+  });
+
+  it('is false, not a throw, for no row: a group with no admin office', async () => {
+    const client = await connect(withAnswer([]));
+    await expect(client.types.maySetFee('automobile-listing', '0xAbC')).resolves.toBe(false);
+  });
+
+  it('treats anything that is not true as false', async () => {
+    const client = await connect(withAnswer([{ result: null }]));
+    await expect(client.types.maySetFee('automobile-listing', '0xAbC')).resolves.toBe(false);
+  });
+});
+
 describe('types.expiryState', () => {
   const withExpiry = (rows: Array<Record<string, unknown>>) => ({
     selectQuery: vi.fn().mockResolvedValue({ data: [] }),
