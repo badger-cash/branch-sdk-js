@@ -311,6 +311,26 @@ copied. Fields and states are not.
 Existing records stay on the version they were issued under. `tokens.search`
 finds every version of a family; `types.versionSchema(typeId)` describes one.
 
+### A search hit says who is selling
+
+```ts
+const [hit] = await client.tokens.search('automobile-listing', { limit: 20 });
+hit.seller;           // 'Marianas Motors': the group's name, else the person's
+hit.issuerPersonId;   // compare these to decide "is this mine", never the name
+hit.issuerGroupId;
+```
+
+**A card needs no further read to name its seller.** Before branch#150 the
+issuer was only on `tokens.get`, so naming every seller on a page meant one
+detail read per card and a name per seller.
+
+**Compare ids, not names.** Two sellers can share a display name; two people
+cannot share an id. This is the same rule `tokens.get` follows.
+
+**All three are `null` from a node without branch#150**, not an error, so a page
+keeps its own fallback until the node is upgraded. `tokens.mine()` doesn't carry
+them: a caller's own records need no seller name.
+
 ### One signing key means one transaction at a time
 
 kwil account nonces are sequential, so two writes signed by the same key
