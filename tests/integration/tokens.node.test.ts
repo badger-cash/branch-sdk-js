@@ -420,6 +420,21 @@ describe('balances and states, against a live node', () => {
     }
   });
 
+  it("reads where a priced type's fees go, without signing (branch#145)", async () => {
+    /*
+      A priced directory needs a fee holder or the chain refuses its mints, so
+      the seeded Cars type must have one, and a read-only client must be able to
+      ask. Before #145 this call was refused as private.
+    */
+    if (!requireNode()) return;
+    const client = await BranchClient.connectReadOnly({ provider: PROVIDER, chainId });
+
+    const { typeId } = await client.types.current(TYPE_SLUG);
+    const holder = await client.types.feeHolder(typeId);
+    expect(Number.isInteger(holder)).toBe(true);
+    expect(holder).toBeGreaterThan(0);
+  });
+
   it("names the expiry state, which is terminal and NOT a seller's to choose", async () => {
     /*
       close_token moves a record INTO a terminal state, so the transitions to

@@ -986,6 +986,29 @@ export class TypesClient {
     });
   }
 
+  /**
+   * The holder this type's fees go to: the latest nomination, or null.
+   *
+   * badger-cash/branch#145 made `type_fee_holder` PUBLIC VIEW. Before that a
+   * client could not ask, so the directory runner could not tell whether a
+   * definition's fee holder was already nominated. Nominations are append-only,
+   * so writing one on every run instead would add a row every run.
+   *
+   * NULL WHEN NONE IS NOMINATED, which is a real answer: an unpriced type needs
+   * no holder, and the chain refuses a priced mint without one.
+   */
+  async feeHolder(typeId: bigint | number): Promise<number | null> {
+    const rows = await this.client.readPublic<{ holder_id: unknown }>('type_fee_holder', {
+      $type_id: idOf(typeId),
+    });
+    const value = rows[0]?.holder_id;
+    if (value === null || value === undefined) return null;
+    if (typeof value !== 'number' && typeof value !== 'bigint' && typeof value !== 'string') {
+      throw new BranchError(`holder_id is not an id: ${typeof value}`);
+    }
+    return Number(asQueryInt(BigInt(value)));
+  }
+
   /** Name the holder that collects this type's fees. */
   async setFeeHolder(typeId: bigint | number, holderId: bigint | number): Promise<string> {
     return await this.client.write('set_type_fee_holder', {
