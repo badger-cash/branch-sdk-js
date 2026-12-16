@@ -81,6 +81,27 @@ export interface TokenHit {
 }
 
 /**
+ * One search hit, and who is selling it.
+ *
+ * badger-cash/branch#150. A browse card names its seller, and before this the
+ * only way to learn the issuer was a `get_token` per card and then a name per
+ * seller. `search_tokens` now returns both in the one read.
+ *
+ * `seller` is the issuing group's name when a group issued the record, and
+ * otherwise the person's display name, falling back to their handle. NULL from
+ * a node that predates the column, so a page keeps its own fallback rather than
+ * failing.
+ *
+ * The ids are beside the name for the reason `TokenRecord` carries them:
+ * compare ids, never names.
+ */
+export interface SearchHit extends TokenHit {
+  seller: string | null;
+  issuerPersonId: number | null;
+  issuerGroupId: number | null;
+}
+
+/**
  * One of the caller's own records, in any state.
  *
  * ADDS `isTerminal`, which a seller's page needs and a buyer's grid does not: a
@@ -200,6 +221,13 @@ interface HitRow {
   type_version: unknown;
 }
 
+interface SearchHitRow extends HitRow {
+  // Absent on a node without branch#150, which reads as null.
+  seller?: unknown;
+  issuer_person_id?: unknown;
+  issuer_group_id?: unknown;
+}
+
 interface OwnHitRow extends HitRow {
   is_terminal: unknown;
 }
@@ -307,7 +335,7 @@ export class TokensClient {
    * through an unsigned call and an anonymous visitor can browse. That property
    * is what `readonly.test.ts` exists to protect.
    */
-  async search(typeSlug: string, options: TokenSearchOptions = {}): Promise<TokenHit[]> {
+  async search(typeSlug: string, options: TokenSearchOptions = {}): Promise<SearchHit[]> {
     const limit = clampLimit(options.limit);
 
     /*
@@ -368,7 +396,7 @@ export class TokensClient {
       booleanValues.push(facet.value);
     }
 
-    const rows = await this.client.readPublic<HitRow>('search_tokens', {
+    const rows = await this.client.readPublic<SearchHitRow>('search_tokens', {
       $type_slug: typeSlug,
       $text_keys: orNull(textKeys),
       $text_values: orNull(textValues),
@@ -392,6 +420,9 @@ export class TokensClient {
       createdAt: new Date(Number(row.created_at) * 1000),
       typeId: Number(row.type_id),
       typeVersion: Number(row.type_version),
+      seller: asTextOrNull(row.seller),
+      issuerPersonId: asIdOrNull(row.issuer_person_id, 'issuer_person_id'),
+      issuerGroupId: asIdOrNull(row.issuer_group_id, 'issuer_group_id'),
     }));
   }
 

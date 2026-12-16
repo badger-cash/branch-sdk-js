@@ -219,6 +219,26 @@ describe('the reads batch, against a live node', () => {
     expect(Number.isInteger(issuer)).toBe(true);
   });
 
+  it('a search hit names the same seller the detail read does (branch#150)', async () => {
+    /*
+      AGAINST get_token, NOT A LITERAL. The hit and the detail read are two
+      projections of one issuer, so the useful assertion is that they agree: same
+      ids, and the person's name where a person issued it. A literal would only
+      prove the seed.
+    */
+    if (!requireNode()) return;
+    const client = await BranchClient.connectReadOnly({ provider: PROVIDER, chainId });
+
+    const [hit] = await client.tokens.search(TYPE_SLUG, { limit: 1 });
+    expect(hit).toBeDefined();
+    const record = await client.tokens.get(hit?.tokenId ?? 0n);
+
+    expect(hit?.issuerPersonId).toBe(record?.issuerPersonId ?? null);
+    expect(hit?.issuerGroupId).toBe(record?.issuerGroupId ?? null);
+    expect(hit?.seller).toBeTypeOf('string');
+    if (record?.issuerGroupId === null) expect(hit?.seller).toBe(record?.issuerPerson);
+  });
+
   it('answers who may moderate, both ways, and folds the address', async () => {
     // A check that only ever says yes is not a check, so both directions.
     if (!requireNode()) return;
